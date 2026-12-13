@@ -9,10 +9,6 @@
 <p>
   <a href="https://github.com/mahantec">
     <img src="https://img.shields.io/badge/GitHub-mahantec-181717?style=for-the-badge&logo=github" alt="GitHub">
-  </a>
-  <a href="https://www.linkedin.com/in/mahan-banaii-2693ab43/">
-    <img src="https://img.shields.io/badge/LinkedIn-Mahan%20Banaii-0A66C2?style=for-the-badge&logo=linkedin" alt="LinkedIn">
-  </a>
 </p>
 
 </div>
