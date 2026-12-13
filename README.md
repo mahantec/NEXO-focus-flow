@@ -100,7 +100,6 @@ The application aims to make productivity more accessible by combining planning,
 **Developed by Mahan Banaii**
 
 - GitHub: [@mahantec](https://github.com/mahantec)
-- LinkedIn: [Mahan Banaii](https://www.linkedin.com/in/mahan-banaii-2693ab43/)
 
 ---
 
