@@ -16,11 +16,51 @@ from backend.app.backup import create_backup
 from backend.app.focus_enforcer import FocusEnforcer, app_catalog, is_protected, safe_process_name
 
 ROOT = Path(__file__).resolve().parents[2]
-DATA_DIR = Path(os.environ.get("FOCUS_FLOW_DATA", ROOT / "data"))
+
+
+def default_data_directory():
+    override = os.environ.get("FOCUS_FLOW_DATA")
+    if override:
+        return Path(override).expanduser()
+    if os.name == "nt":
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        base = Path(local_app_data) if local_app_data else Path.home() / "AppData" / "Local"
+        return base / "NEXODEV" / "FOCUS FLOW"
+    return Path.home() / ".local" / "share" / "focusflow"
+
+
+DATA_DIR = default_data_directory()
 DB_PATH = DATA_DIR / "focusflow.sqlite3"
 FRONTEND = ROOT / "frontend"
 app = FastAPI(title="FOCUS FLOW Local API", version="0.2.0")
 enforcer = FocusEnforcer(DB_PATH)
+
+
+def migrate_legacy_database():
+    """Copy old app-folder data to the per-user location without deleting the original."""
+    if os.environ.get("FOCUS_FLOW_DATA"):
+        return False
+    legacy = ROOT / "data" / "focusflow.sqlite3"
+    if DB_PATH.exists() or not legacy.is_file() or legacy.resolve() == DB_PATH.resolve():
+        return False
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    temporary = DATA_DIR / "focusflow.migrating.sqlite3"
+    try:
+        source = sqlite3.connect(legacy, timeout=10)
+        target = sqlite3.connect(temporary, timeout=10)
+        try:
+            source.backup(target)
+        finally:
+            target.close()
+            source.close()
+        os.replace(temporary, DB_PATH)
+        return True
+    except Exception:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def redirect_to_focus_page():
@@ -76,6 +116,7 @@ def migrate():
 
 @app.on_event("startup")
 def startup():
+    migrate_legacy_database()
     migrate()
     enforcer.enabled = configure_enforcement_default()
     enforcer.start()
@@ -143,6 +184,8 @@ def create_task(data: TaskIn, request: Request):
         raise HTTPException(422, "Task title cannot be blank.")
     if bool(data.start_time) != bool(data.end_time): raise HTTPException(422, "Set both task times.")
     if data.start_time and (data.start_time >= data.end_time or not data.due_date): raise HTTPException(422, "Choose a date and a valid start/end time.")
+    if data.estimated_minutes is None and not (data.start_time and data.end_time):
+        raise HTTPException(422, "Add an estimate, or provide both task start and end times.")
     with connect() as db:
         cur = db.execute("INSERT INTO tasks(title,description,due_date,priority,category,estimated_minutes,created_at,start_time,end_time) VALUES(?,?,?,?,?,?,?,?,?)", (title, data.description.strip(), data.due_date, data.priority, data.category.strip() or "Personal", data.estimated_minutes, datetime.now(timezone.utc).isoformat(), data.start_time, data.end_time))
         return task_dict(db.execute("SELECT * FROM tasks WHERE id=?", (cur.lastrowid,)).fetchone())
@@ -404,11 +447,24 @@ def save_setting(key: str, data: SettingIn, request: Request):
     return {"ok": True}
 
 
+@app.get("/api/storage")
+def storage_location():
+    return {"data_directory": str(DATA_DIR), "database": str(DB_PATH)}
+
+
+@app.delete("/api/focus/history")
+def delete_focus_history(request: Request):
+    clean_origin(request)
+    with connect() as db:
+        deleted = db.execute("DELETE FROM focus_sessions WHERE status='done'").rowcount
+        return {"ok": True, "deleted": deleted, "active_sessions_preserved": True}
+
+
 @app.post("/api/backup")
 def backup_database(request: Request):
     clean_origin(request)
     try:
-        target = create_backup(DB_PATH, ROOT / "backups")
+        target = create_backup(DB_PATH, DATA_DIR / "backups")
     except FileNotFoundError as exc:
         raise HTTPException(404, str(exc))
     return {"ok": True, "file": target.name}

@@ -16,7 +16,7 @@
 - Keep the entire application interface in English. Deliver a premium, modern, professional productivity product with clean hierarchy, consistent spacing, accessible controls, responsive layouts and smooth but restrained animations.
 - Inspect and integrate the supplied Playfair Display font and use it as the primary display typography. Use locally bundled DM Sans and IBM Plex Mono as complementary UI/numeric fonts with explicit weight/style mappings across the main app and extensions.
 - Provide dark, light, midnight, AMOLED and additional modern themes. Switching is immediate and persistent, with custom accent/palette controls and preview; apply coherent semantic colors to dashboards, task manager, calendar, focus mode, dialogs, forms, menus, notifications, charts and extension interfaces.
-- Deliver exactly ten purposeful English-labeled original SVG assets for the brand, focus, tasks, calendar, analytics, blockers, notifications, important dates, breaks and settings. Include “powered by theSADGUY” below the assets/in the app footer.
+- Deliver exactly ten purposeful English-labeled original SVG assets for the brand, focus, tasks, calendar, analytics, blockers, notifications, important dates, breaks and settings. Include “powered by NEXODEV” below the assets/in the app footer.
 - Support dashboard widgets that can be shown/hidden, rearranged and saved in custom layouts.
 
 ## 4. Setup wizard and editable preferences — open
@@ -83,8 +83,11 @@
 - [x] Fixed free-focus enforcement: any running Focus session now activates selected executable-path checks without requiring a linked task; process polling runs at 0.75-second intervals; a detected launch is closed where Windows permissions allow and redirects the default browser to the Focus Mode page (four-second throttle).
 - [x] Added the missing `psutil` dependency used by the Windows process worker, logs worker failures, and made `run.bat` request Administrator approval as requested; declined UAC exits without starting the app.
 - [x] Local seven-day focus chart, task-completion ring and recent session list backed by SQLite analytics/history APIs.
-- [x] Replaced the footer credit with “powered by theSADGUY”.
+- [x] Set the footer credit to “powered by NEXODEV”.
 - [ ] Verify exact-path process termination, UAC elevation, and live status behavior on Windows 10/11; sandbox is non-Windows.
 - [x] Task dialog Cancel/close bypasses required-title validation; Save still requires a nonblank title. Event dialog and Focus UI are unchanged.
 - [x] Selected Windows app paths auto-arm when enforcement has never been configured, and restrictions run during an open task's scheduled local time window. Explicit Emergency unlock remains respected; important dates/events do not trigger restrictions.
 - [x] Confirmed the app safeguards list already provides a remove control for each selected application.
+- [x] Starting a timed task uses its exact end-minus-start duration for the Focus timer; unscheduled tasks retain the 25-minute default.
+- [x] Default SQLite storage and backups are in the current user's profile, with a non-destructive first-run copy from the old program-folder database.
+- [x] Settings can delete completed Focus history while keeping running/paused sessions and all tasks, dates and app rules.
