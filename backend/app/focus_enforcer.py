@@ -1,13 +1,16 @@
-"""Reversible user-mode Windows process limiter used only by explicit focus schedules.
+"""Reversible user-mode Windows process limiter for explicitly armed Focus sessions or schedules.
 
 This module never terminates protected shell, system, recovery, security or task-manager
 processes. Enforcement is inert off Windows and can be disabled with the emergency stop.
 """
 import os
+import logging
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
+
+LOGGER = logging.getLogger(__name__)
 
 PROTECTED = {
     'system', 'system idle process', 'registry', 'smss.exe', 'csrss.exe',
@@ -54,21 +57,26 @@ def terminate_user_processes(app_entries):
     import psutil
     targets = {os.path.normcase(os.path.abspath(x['exe_path'])) for x in app_entries if x.get('exe_path') and not is_protected(x['process_name'])}
     closed = 0
+    detected = 0
     skipped = []
     for proc in psutil.process_iter(['name','exe']):
         try:
             name = safe_process_name(proc.info.get('name'))
             exe = os.path.normcase(os.path.abspath(proc.info.get('exe') or ''))
             if exe in targets and not is_protected(name):
-                proc.terminate()
+                detected += 1
                 try:
-                    proc.wait(timeout=0.7)
-                except psutil.TimeoutExpired:
-                    proc.kill()
-                closed += 1
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=0.7)
+                    except psutil.TimeoutExpired:
+                        proc.kill()
+                    closed += 1
+                except psutil.AccessDenied:
+                    skipped.append(name or exe)
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
-    return {'supported': True, 'closed': closed, 'skipped': skipped}
+    return {'supported': True, 'detected': detected, 'closed': closed, 'skipped': skipped}
 
 
 def app_catalog():
@@ -83,6 +91,8 @@ class FocusEnforcer:
         self.stop_event = threading.Event()
         self.thread = None
         self.last_enforced = 0.0
+        self.last_redirect = 0.0
+        self.redirect_callback = None
 
     def start(self):
         if self.thread and self.thread.is_alive():
@@ -99,11 +109,12 @@ class FocusEnforcer:
         self.enabled = False
 
     def _loop(self):
-        while not self.stop_event.wait(2):
+        while not self.stop_event.wait(0.75):
             try:
                 self.tick()
             except Exception:
-                # Scheduler failures must never crash the local API or block recovery UI.
+                # Keep the API recoverable, but make enforcement failures diagnosable.
+                LOGGER.exception("Focus enforcement tick failed")
                 continue
 
     def tick(self, now=None):
@@ -113,18 +124,39 @@ class FocusEnforcer:
         db = sqlite3.connect(self.database_path, timeout=2)
         db.row_factory = sqlite3.Row
         try:
+            running = db.execute("SELECT id,started_at,duration_seconds,target_seconds FROM focus_sessions WHERE status='running' ORDER BY id DESC LIMIT 1").fetchone()
+            if running and running['target_seconds']:
+                try:
+                    started = datetime.fromisoformat(running['started_at'])
+                    elapsed = int((datetime.now(timezone.utc) - started).total_seconds())
+                    total = running['duration_seconds'] + max(0, elapsed)
+                    if total >= running['target_seconds']:
+                        db.execute("UPDATE focus_sessions SET status='done',ended_at=?,duration_seconds=? WHERE id=? AND status='running'", (datetime.now(timezone.utc).isoformat(), total, running['id']))
+                        db.commit()
+                except (TypeError, ValueError):
+                    pass
             key_date = now.strftime('%Y-%m-%d')
             key_time = now.strftime('%H:%M')
             tasks = db.execute("SELECT * FROM tasks WHERE due_date=? AND start_time IS NOT NULL AND end_time IS NOT NULL AND status='open'", (key_date,)).fetchall()
             active = [t for t in tasks if t['start_time'] <= key_time < t['end_time']]
-            session = db.execute("SELECT t.* FROM focus_sessions f JOIN tasks t ON t.id=f.task_id WHERE f.status='running' AND t.status='open' ORDER BY f.id DESC LIMIT 1").fetchone()
-            if session and session not in active: active.append(session)
-            if self.enabled and active and time.monotonic() - self.last_enforced >= 2:
+            running_session = db.execute("SELECT id,task_id FROM focus_sessions WHERE status='running' ORDER BY id DESC LIMIT 1").fetchone()
+            session_task = None
+            if running_session and running_session['task_id'] is not None:
+                session_task = db.execute("SELECT * FROM tasks WHERE id=? AND status='open'", (running_session['task_id'],)).fetchone()
+            if session_task and session_task not in active: active.append(session_task)
+            if self.enabled and (active or running_session) and time.monotonic() - self.last_enforced >= 0.75:
                 rule_rows = db.execute("SELECT process_name,exe_path FROM restricted_apps WHERE enabled=1").fetchall()
                 selected = [dict(r) for r in rule_rows if not is_protected(r['process_name'])]
-                if selected and os.name == 'nt': terminate_user_processes(selected)
+                if selected and os.name == 'nt':
+                    result = terminate_user_processes(selected)
+                    now_mono = time.monotonic()
+                    if result.get('detected', 0) and self.redirect_callback and now_mono - self.last_redirect >= 4:
+                        try:
+                            self.redirect_callback()
+                            self.last_redirect = now_mono
+                        except Exception:
+                            pass
                 self.last_enforced = time.monotonic()
-            return {'enabled': self.enabled, 'active_task_ids': [t['id'] for t in active], 'local_time': now.isoformat(timespec='minutes')}
+            return {'enabled': self.enabled, 'active_task_ids': [t['id'] for t in active], 'focus_session_active': bool(running_session), 'local_time': now.isoformat(timespec='minutes')}
         finally:
             db.close()
-

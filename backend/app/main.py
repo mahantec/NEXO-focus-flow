@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import webbrowser
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -20,6 +21,14 @@ DB_PATH = DATA_DIR / "focusflow.sqlite3"
 FRONTEND = ROOT / "frontend"
 app = FastAPI(title="FOCUS FLOW Local API", version="0.2.0")
 enforcer = FocusEnforcer(DB_PATH)
+
+
+def redirect_to_focus_page():
+    url = os.environ.get('FOCUS_FLOW_FOCUS_URL', 'http://127.0.0.1:8765/?focus=redirected')
+    webbrowser.open(url, new=0, autoraise=True)
+
+
+enforcer.redirect_callback = redirect_to_focus_page
 
 
 def connect():
@@ -54,35 +63,21 @@ def migrate():
         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS restricted_apps(id INTEGER PRIMARY KEY AUTOINCREMENT, display_name TEXT NOT NULL, process_name TEXT NOT NULL UNIQUE, exe_path TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1);
         CREATE TABLE IF NOT EXISTS alarm_history(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, event_date TEXT NOT NULL, edge TEXT NOT NULL, fired_at TEXT NOT NULL, UNIQUE(task_id,event_date,edge));
-        CREATE TABLE IF NOT EXISTS restricted_apps(
-          id INTEGER PRIMARY KEY AUTOINCREMENT, display_name TEXT NOT NULL,
-          process_name TEXT NOT NULL UNIQUE, exe_path TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1
-        );
-        CREATE TABLE IF NOT EXISTS alarm_history(
-          id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-          event_date TEXT NOT NULL, edge TEXT NOT NULL, fired_at TEXT NOT NULL,
-          UNIQUE(task_id,event_date,edge)
-        );
         INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(1, datetime('now'));
         """)
         cols = {r[1] for r in db.execute("PRAGMA table_info(tasks)")}
         for name, sql in {"start_time":"TEXT", "end_time":"TEXT", "alarm_start":"INTEGER NOT NULL DEFAULT 0", "alarm_end":"INTEGER NOT NULL DEFAULT 0", "alarm_sound":"TEXT NOT NULL DEFAULT 'gentle'"}.items():
             if name not in cols: db.execute("ALTER TABLE tasks ADD COLUMN %s %s" % (name, sql))
         db.execute("INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(2, datetime('now'))")
-        columns = {r[1] for r in db.execute("PRAGMA table_info(tasks)")}
-        for name, declaration in {
-            "start_time": "TEXT", "end_time": "TEXT", "alarm_start": "INTEGER NOT NULL DEFAULT 0",
-            "alarm_end": "INTEGER NOT NULL DEFAULT 0", "alarm_sound": "TEXT NOT NULL DEFAULT 'gentle'"
-        }.items():
-            if name not in columns:
-                db.execute("ALTER TABLE tasks ADD COLUMN %s %s" % (name, declaration))
-        db.execute("INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(2, datetime('now'))")
+        focus_cols = {r[1] for r in db.execute("PRAGMA table_info(focus_sessions)")}
+        if "target_seconds" not in focus_cols:
+            db.execute("ALTER TABLE focus_sessions ADD COLUMN target_seconds INTEGER NOT NULL DEFAULT 0")
 
 
 @app.on_event("startup")
 def startup():
     migrate()
-    enforcer.enabled = read_enforcement_setting()
+    enforcer.enabled = configure_enforcement_default()
     enforcer.start()
 
 
@@ -104,8 +99,6 @@ class TaskIn(BaseModel):
     priority: str = Field(default="medium", pattern="^(low|medium|high)$")
     category: str = Field(default="Personal", max_length=80)
     estimated_minutes: Optional[int] = Field(default=None, ge=1, le=10080)
-    start_time: Optional[str] = None
-    end_time: Optional[str] = None
     start_time: Optional[str] = None
     end_time: Optional[str] = None
 
@@ -151,14 +144,14 @@ def create_task(data: TaskIn, request: Request):
     if bool(data.start_time) != bool(data.end_time): raise HTTPException(422, "Set both task times.")
     if data.start_time and (data.start_time >= data.end_time or not data.due_date): raise HTTPException(422, "Choose a date and a valid start/end time.")
     with connect() as db:
-        cur = db.execute("INSERT INTO tasks(title,description,due_date,priority,category,estimated_minutes,created_at,start_time,end_time,alarm_start,alarm_end,alarm_sound) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", (title, data.description.strip(), data.due_date, data.priority, data.category.strip() or "Personal", data.estimated_minutes, datetime.now(timezone.utc).isoformat(), data.start_time, data.end_time, int(data.alarm_start), int(data.alarm_end), data.alarm_sound))
+        cur = db.execute("INSERT INTO tasks(title,description,due_date,priority,category,estimated_minutes,created_at,start_time,end_time) VALUES(?,?,?,?,?,?,?,?,?)", (title, data.description.strip(), data.due_date, data.priority, data.category.strip() or "Personal", data.estimated_minutes, datetime.now(timezone.utc).isoformat(), data.start_time, data.end_time))
         return task_dict(db.execute("SELECT * FROM tasks WHERE id=?", (cur.lastrowid,)).fetchone())
 
 
 @app.patch("/api/tasks/{task_id}")
 def update_task(task_id: int, payload: dict, request: Request):
     clean_origin(request)
-    allowed = {"title", "description", "due_date", "priority", "category", "estimated_minutes", "status", "start_time", "end_time", "alarm_start", "alarm_end", "alarm_sound"}
+    allowed = {"title", "description", "due_date", "priority", "category", "estimated_minutes", "status", "start_time", "end_time"}
     data = {k: v for k, v in payload.items() if k in allowed}
     if "title" in data and (not isinstance(data["title"], str) or not data["title"].strip()):
         raise HTTPException(422, "Task title cannot be blank.")
@@ -193,6 +186,22 @@ def read_enforcement_setting():
             return bool(json.loads(row[0])) if row else False
     except Exception: return False
 
+
+def configure_enforcement_default():
+    """Respect an explicit arm/unlock choice; arm saved rules by default on Windows."""
+    with connect() as db:
+        row = db.execute("SELECT value FROM settings WHERE key='enforcement_enabled'").fetchone()
+        if row is not None:
+            try:
+                return bool(json.loads(row[0]))
+            except (TypeError, ValueError):
+                return False
+        has_rules = db.execute("SELECT 1 FROM restricted_apps WHERE enabled=1 LIMIT 1").fetchone()
+        should_arm = os.name == 'nt' and has_rules is not None
+        if should_arm:
+            db.execute("INSERT INTO settings(key,value) VALUES('enforcement_enabled','true')")
+        return should_arm
+
 @app.post("/api/apps/pick")
 def pick_app(request: Request):
     clean_origin(request)
@@ -221,6 +230,10 @@ def add_blocked(payload: dict, request: Request):
     if os.name=='nt' and not Path(path).is_file(): raise HTTPException(422,"The selected executable path no longer exists.")
     with connect() as db:
         db.execute("INSERT INTO restricted_apps(display_name,process_name,exe_path,enabled) VALUES(?,?,?,1) ON CONFLICT(process_name) DO UPDATE SET exe_path=excluded.exe_path,enabled=1",(Path(name).stem,name,str(payload.get('exe_path',''))))
+        setting = db.execute("SELECT value FROM settings WHERE key='enforcement_enabled'").fetchone()
+        if setting is None and os.name == 'nt':
+            enforcer.enabled = True
+            db.execute("INSERT INTO settings(key,value) VALUES('enforcement_enabled','true')")
         return dict(db.execute("SELECT * FROM restricted_apps WHERE process_name=?",(name,)).fetchone())
 
 @app.delete("/api/apps/blocked/{app_id}")
@@ -233,9 +246,25 @@ def delete_blocked(app_id:int, request:Request):
 
 @app.get("/api/enforcement")
 def enforcement_status():
+    """Return truthful platform, arming, and current-session enforcement state."""
     with connect() as db:
-        n=datetime.now(); row=db.execute("SELECT * FROM tasks WHERE due_date=? AND start_time<=? AND end_time>? AND status='open' ORDER BY id LIMIT 1",(n.strftime('%Y-%m-%d'),n.strftime('%H:%M'),n.strftime('%H:%M'))).fetchone()
-        return {"enabled":enforcer.enabled,"supported":os.name=='nt',"active_task":dict(row) if row else None,"local_time":n.astimezone().isoformat(timespec='seconds'),"emergency_unlock":True}
+        now = datetime.now()
+        clock_date, clock_time = now.strftime('%Y-%m-%d'), now.strftime('%H:%M')
+        running_session = db.execute("SELECT id,task_id FROM focus_sessions WHERE status='running' ORDER BY id DESC LIMIT 1").fetchone()
+        row = None
+        if running_session and running_session['task_id'] is not None:
+            row = db.execute("SELECT * FROM tasks WHERE id=?", (running_session['task_id'],)).fetchone()
+        if row is None:
+            row = db.execute("SELECT * FROM tasks WHERE due_date=? AND start_time<=? AND end_time>? AND status='open' ORDER BY id LIMIT 1", (clock_date, clock_time, clock_time)).fetchone()
+        app_count = db.execute("SELECT COUNT(*) FROM restricted_apps WHERE enabled=1").fetchone()[0]
+        supported = os.name == 'nt'
+        has_active_work = bool(running_session or row)
+        active = bool(supported and enforcer.enabled and has_active_work and app_count)
+        phase = 'unsupported' if not supported else ('off' if not enforcer.enabled else ('active' if active else ('no_apps' if has_active_work and app_count == 0 else 'waiting')))
+        return {"enabled":enforcer.enabled,"active":active,"phase":phase,"supported":supported,
+                "session_active":bool(running_session),"focus_session_id":running_session['id'] if running_session else None,
+                "active_task":dict(row) if row else None,"selected_app_count":app_count,
+                "local_time":now.astimezone().isoformat(timespec='seconds'),"emergency_unlock":True}
 
 @app.put("/api/enforcement")
 def set_enforcement(payload:dict, request:Request):
@@ -291,8 +320,12 @@ def focus_start(payload: dict, request: Request):
         task_id = payload.get("task_id")
         if task_id is not None and not db.execute("SELECT id FROM tasks WHERE id=?", (task_id,)).fetchone():
             raise HTTPException(404, "Selected task not found.")
-        cur = db.execute("INSERT INTO focus_sessions(task_id,started_at,status) VALUES(?,?,'running')", (task_id, datetime.now(timezone.utc).isoformat()))
-        if task_id is not None and os.name == 'nt':
+        target_seconds = payload.get("target_seconds", 1500)
+        if not isinstance(target_seconds, int) or target_seconds < 0 or target_seconds > 86400:
+            raise HTTPException(422, "Focus duration must be between 0 and 24 hours.")
+        cur = db.execute("INSERT INTO focus_sessions(task_id,started_at,status,target_seconds) VALUES(?,?,'running',?)", (task_id, datetime.now(timezone.utc).isoformat(), target_seconds))
+        has_rules = db.execute("SELECT 1 FROM restricted_apps WHERE enabled=1 LIMIT 1").fetchone() is not None
+        if has_rules and os.name == 'nt':
             enforcer.enabled = True
             db.execute("INSERT INTO settings(key,value) VALUES('enforcement_enabled','true') ON CONFLICT(key) DO UPDATE SET value='true'")
         return dict(db.execute("SELECT * FROM focus_sessions WHERE id=?", (cur.lastrowid,)).fetchone())
@@ -324,16 +357,35 @@ def focus_action(session_id: int, action: str, request: Request):
         return dict(db.execute("SELECT * FROM focus_sessions WHERE id=?", (session_id,)).fetchone())
 
 
+@app.get("/api/focus/history")
+def focus_history(limit: int = 12):
+    limit = max(1, min(int(limit), 100))
+    with connect() as db:
+        rows = db.execute("""SELECT f.id,f.task_id,f.started_at,f.ended_at,f.duration_seconds,f.status,
+            COALESCE(t.title,'Free focus') AS task_title FROM focus_sessions f
+            LEFT JOIN tasks t ON t.id=f.task_id ORDER BY f.id DESC LIMIT ?""", (limit,)).fetchall()
+        out=[]
+        for row in rows:
+            item=dict(row)
+            if item['status']=='running' and item['started_at']:
+                try: item['duration_seconds'] += max(0,int((datetime.now(timezone.utc)-datetime.fromisoformat(item['started_at'])).total_seconds()))
+                except (ValueError, TypeError): pass
+            out.append(item)
+        return out
+
+
 @app.get("/api/analytics")
 def analytics():
     with connect() as db:
         total, done = db.execute("SELECT COUNT(*), COALESCE(SUM(status='done'),0) FROM tasks").fetchone()
         focus = db.execute("SELECT COALESCE(SUM(duration_seconds),0) FROM focus_sessions WHERE status='done'").fetchone()[0]
         week = db.execute("SELECT COALESCE(SUM(duration_seconds),0) FROM focus_sessions WHERE status='done' AND ended_at >= datetime('now','-7 days')").fetchone()[0]
-        weekly_rows = db.execute("SELECT date(ended_at) AS day, SUM(duration_seconds) AS seconds FROM focus_sessions WHERE status='done' AND ended_at >= date('now','-6 days') GROUP BY date(ended_at)").fetchall()
+        weekly_rows = db.execute("SELECT date(ended_at,'localtime') AS day, SUM(duration_seconds) AS seconds FROM focus_sessions WHERE ended_at >= datetime('now','-6 days') GROUP BY date(ended_at,'localtime')").fetchall()
         weekly_focus = {r["day"]: r["seconds"] for r in weekly_rows if r["day"]}
-        overdue = db.execute("SELECT COUNT(*) FROM tasks WHERE status='open' AND due_date < date('now')").fetchone()[0]
-        return {"task_count": total, "completed_count": done, "completion_rate": round((done / total * 100) if total else 0), "focus_seconds": focus, "week_focus_seconds": week, "weekly_focus": weekly_focus, "overdue_count": overdue, "source": "local records"}
+        overdue = db.execute("SELECT COUNT(*) FROM tasks WHERE status='open' AND due_date < date('now','localtime')").fetchone()[0]
+        today_seconds = weekly_focus.get(datetime.now().strftime('%Y-%m-%d'), 0)
+        sessions = db.execute("SELECT COUNT(*) FROM focus_sessions WHERE status='done'").fetchone()[0]
+        return {"task_count": total, "completed_count": done, "completion_rate": round((done / total * 100) if total else 0), "focus_seconds": focus, "week_focus_seconds": week, "today_focus_seconds": today_seconds, "completed_sessions": sessions, "weekly_focus": weekly_focus, "overdue_count": overdue, "source": "local records"}
 
 
 @app.get("/api/settings")

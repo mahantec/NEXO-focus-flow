@@ -2,6 +2,19 @@
 setlocal
 cd /d "%~dp0"
 title FOCUS FLOW
+set "IS_ADMIN="
+for /f "delims=" %%A in ('powershell -NoProfile -Command "$id = [Security.Principal.WindowsIdentity]::GetCurrent(); $principal = [Security.Principal.WindowsPrincipal]::new($id); $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)" 2^>nul') do set "IS_ADMIN=%%A"
+if /I not "%IS_ADMIN%"=="True" (
+  echo FOCUS FLOW needs Administrator permission to close selected applications running with elevated privileges.
+  set "FOCUS_FLOW_LAUNCHER=%~f0"
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "try { Start-Process -FilePath $env:FOCUS_FLOW_LAUNCHER -Verb RunAs -ErrorAction Stop; exit 0 } catch { exit 1 }"
+  if errorlevel 1 (
+    echo Administrator approval was cancelled or could not be requested.
+    pause
+    exit /b 1
+  )
+  exit /b 0
+)
 set "PY="
 for %%P in (py.exe python.exe) do (
   if not defined PY for /f "delims=" %%I in ('where %%P 2^>nul') do set "PY=%%I"
