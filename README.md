@@ -6,14 +6,9 @@
 
 **A personal productivity, task management, and focus application.**
 
-\<p>
-&#x20; \<a href="[https://github.com/mahantec](https://github.com/mahantec)">
-&#x20;   \<img src="[https://img.shields.io/badge/GitHub-mahantec-181717?style=for-the-badge&logo=github](https://img.shields.io/badge/GitHub-mahantec-181717?style=for-the-badge\&logo=github)" alt="GitHub">
-&#x20; \</a>
-&#x20; \<a href="[https://www.linkedin.com/in/mahan-banaii-2693ab43/](https://www.linkedin.com/in/mahan-banaii-2693ab43/)">
-&#x20;   \<img src="[https://img.shields.io/badge/LinkedIn-Mahan%20Banaii-0A66C2?style=for-the-badge&logo=linkedin](https://img.shields.io/badge/LinkedIn-Mahan%20Banaii-0A66C2?style=for-the-badge\&logo=linkedin)" alt="LinkedIn">
-&#x20; \</a>
-&#x20; \<img src="[https://img.shields.io/badge/Status-Active-2ea44f?style=for-the-badge](https://img.shields.io/badge/Status-Active-2ea44f?style=for-the-badge)" alt="Project Status">
+\<p align="center">
+&#x20; \<a href="[https://github.com/mahantec](https://github.com/mahantec)">\<img src="[https://img.shields.io/badge/GitHub-mahantec-181717?style=for-the-badge&logo=github&logoColor=white](https://img.shields.io/badge/GitHub-mahantec-181717?style=for-the-badge\&logo=github\&logoColor=white)" alt="GitHub">\</a>
+&#x20; \<a href="[https://www.linkedin.com/in/mahan-banaii-2693ab43/](https://www.linkedin.com/in/mahan-banaii-2693ab43/)">\<img src="[https://img.shields.io/badge/LinkedIn-Mahan_Banaii-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white](https://img.shields.io/badge/LinkedIn-Mahan_Banaii-0A66C2?style=for-the-badge\&logo=linkedin\&logoColor=white)" alt="LinkedIn">\</a>
 \</p>
 
 \</div>
@@ -96,11 +91,7 @@ The interface is designed to keep everything accessible while maintaining a clea
 
 ## 🛠️ Built With
 
-\<div align="center">
-
-\<img src="[https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white](https://img.shields.io/badge/Python-3776AB?style=for-the-badge\&logo=python\&logoColor=white)" alt="Python"> \<img src="[https://img.shields.io/badge/HTML5-E34F26?style=for-the-badge&logo=html5&logoColor=white](https://img.shields.io/badge/HTML5-E34F26?style=for-the-badge\&logo=html5\&logoColor=white)" alt="HTML5"> \<img src="[https://img.shields.io/badge/Batch%20Script-333333?style=for-the-badge&logo=windows&logoColor=white](https://img.shields.io/badge/Batch%20Script-333333?style=for-the-badge\&logo=windows\&logoColor=white)" alt="Batch Script">
-
-\</div>
+\<div align="center">   \<img src="[https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white](https://img.shields.io/badge/Python-3776AB?style=for-the-badge\&logo=python\&logoColor=white)" alt="Python">   \<img src="[https://img.shields.io/badge/HTML5-E34F26?style=for-the-badge&logo=html5&logoColor=white](https://img.shields.io/badge/HTML5-E34F26?style=for-the-badge\&logo=html5\&logoColor=white)" alt="HTML5">   \<img src="[https://img.shields.io/badge/Batch%20Script-333333?style=for-the-badge&logo=windows&logoColor=white](https://img.shields.io/badge/Batch%20Script-333333?style=for-the-badge\&logo=windows\&logoColor=white)" alt="Batch Script"> \</div>
 
 FocusFlow is built using **Python, HTML, and Windows Batch scripts**, combining application logic, user interface, and Windows-based execution workflows.
 
@@ -120,13 +111,10 @@ The goal is to make productivity more accessible by bringing planning, task mana
 
 ### Mahan Banaii
 
-\<a href="[https://github.com/mahantec](https://github.com/mahantec)">
-&#x20; \<img src="[https://img.shields.io/badge/GitHub-@mahantec-181717?style=for-the-badge&logo=github](https://img.shields.io/badge/GitHub-@mahantec-181717?style=for-the-badge\&logo=github)" alt="GitHub Profile">
-\</a>
-
-\<a href="[https://www.linkedin.com/in/mahan-banaii-2693ab43/](https://www.linkedin.com/in/mahan-banaii-2693ab43/)">
-&#x20; \<img src="[https://img.shields.io/badge/LinkedIn-Mahan%20Banaii-0A66C2?style=for-the-badge&logo=linkedin](https://img.shields.io/badge/LinkedIn-Mahan%20Banaii-0A66C2?style=for-the-badge\&logo=linkedin)" alt="LinkedIn Profile">
-\</a>
+\<p>
+&#x20; \<a href="[https://github.com/mahantec](https://github.com/mahantec)">\<img src="[https://img.shields.io/badge/Visit_GitHub-181717?style=for-the-badge&logo=github&logoColor=white](https://img.shields.io/badge/Visit_GitHub-181717?style=for-the-badge\&logo=github\&logoColor=white)" alt="GitHub Profile">\</a>
+&#x20; \<a href="[https://www.linkedin.com/in/mahan-banaii-2693ab43/](https://www.linkedin.com/in/mahan-banaii-2693ab43/)">\<img src="[https://img.shields.io/badge/Connect_on_LinkedIn-0A66C2?style=for-the-badge&logo=linkedin&logoColor=white](https://img.shields.io/badge/Connect_on_LinkedIn-0A66C2?style=for-the-badge\&logo=linkedin\&logoColor=white)" alt="LinkedIn Profile">\</a>
+\</p>
 
 \</div>
 
