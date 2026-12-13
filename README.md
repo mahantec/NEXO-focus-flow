@@ -1,107 +1,139 @@
-# FocusFlow 🚀
+&#x20;\<div align="center">
+
+# 🚀 FocusFlow
+
 ### Make room for what matters.
 
-<p align="center">
-  <strong>A personal productivity and focus management application.</strong>
-</p>
+**A personal productivity, task management, and focus application.**
+
+\<p>
+&#x20; \<a href="[https://github.com/mahantec](https://github.com/mahantec)">
+&#x20;   \<img src="[https://img.shields.io/badge/GitHub-mahantec-181717?style=for-the-badge&logo=github](https://img.shields.io/badge/GitHub-mahantec-181717?style=for-the-badge\&logo=github)" alt="GitHub">
+&#x20; \</a>
+&#x20; \<a href="[https://www.linkedin.com/in/mahan-banaii-2693ab43/](https://www.linkedin.com/in/mahan-banaii-2693ab43/)">
+&#x20;   \<img src="[https://img.shields.io/badge/LinkedIn-Mahan%20Banaii-0A66C2?style=for-the-badge&logo=linkedin](https://img.shields.io/badge/LinkedIn-Mahan%20Banaii-0A66C2?style=for-the-badge\&logo=linkedin)" alt="LinkedIn">
+&#x20; \</a>
+&#x20; \<img src="[https://img.shields.io/badge/Status-Active-2ea44f?style=for-the-badge](https://img.shields.io/badge/Status-Active-2ea44f?style=for-the-badge)" alt="Project Status">
+\</p>
+
+\</div>
 
 ---
 
-## 📌 About FocusFlow
+## 📌 About the Project
 
-**FocusFlow** is a personal productivity and task management application inspired by modern productivity tools like Microsoft To Do. It provides a centralized workspace to organize daily tasks, manage schedules, track important dates, and improve focus.
+**FocusFlow** is a personal productivity and task management application designed to help users organize their daily activities, manage their schedules, and maintain focus on their priorities.
 
-The main goal of FocusFlow is to bring essential productivity tools together in one application, helping users manage their responsibilities without complicated workflows.
+Inspired by modern productivity applications like Microsoft To Do, FocusFlow combines task management, calendar planning, focus sessions, personal dates, and productivity tracking in one centralized workspace.
 
-Whether you are studying, working on personal projects, or managing your everyday activities, FocusFlow helps you stay organized, keep track of your progress, and make better use of your time.
+The application aims to provide a simple and efficient experience without unnecessary complexity, allowing users to manage their responsibilities and monitor their progress through a clean and modern interface.
+
+Whether you are studying, working on personal projects, or organizing your everyday activities, FocusFlow provides the tools you need to stay organized and productive.
 
 ## ✨ Features
 
 ### 📋 Task Management
+
 - Create, edit, and organize tasks.
-- Set task dates, schedules, and deadlines.
+- Set deadlines, dates, and schedules.
 - Track completed and pending tasks.
-- Organize daily responsibilities in one place.
+- Manage daily responsibilities.
 - Monitor overdue tasks.
 
 ### 🎯 Focus Mode
+
 - Dedicated focus environment.
 - Built-in focus timer.
-- Track time spent on focus sessions.
-- Automatically close user-selected applications when starting a focus session to minimize distractions.
-- Create a distraction-free working environment and stay focused on your priorities.
+- Track time spent during focus sessions.
+- Automatically close selected applications when starting a focus session.
+- Reduce digital distractions and maintain concentration.
 
 ### 📅 Calendar & Planning
-- View and manage scheduled tasks.
+
+- Manage scheduled tasks.
 - Keep track of upcoming activities.
-- Organize your schedule by date.
-- Maintain an overview of your plans.
+- Organize your plans by date.
+- Get a clearer overview of your schedule.
 
 ### ⭐ Personal Dates
+
 - Save important personal dates.
 - Keep track of birthdays, exams, and special occasions.
 - Manage personal events separately from regular tasks.
 
 ### 📊 Productivity Insights
+
 - Monitor completed tasks.
 - Track total focus time.
 - View overdue tasks.
-- Get a visual overview of productivity and task completion.
+- Visualize task completion progress.
 
 ### 🔔 Notifications
+
 - Stay informed about scheduled activities.
 - Manage important reminders.
 - Keep track of upcoming tasks.
 
 ### 🌐 App & Web Blocks
+
 - Manage digital distractions.
 - Select applications to be closed during focus sessions.
-- Support a more controlled and productive working environment.
+- Create a more controlled working environment.
 
-## 🎨 User Interface
+## 🎨 Interface & Experience
 
-FocusFlow features a modern dark-themed interface with a clean and minimal design philosophy.
+FocusFlow features a modern dark-themed interface with a minimal design philosophy.
 
-The dashboard brings essential information together, including:
+The dashboard provides quick access to:
 
 - Daily task overview.
 - Focus session controls.
 - Productivity statistics.
 - Task completion progress.
-- Quick access to different application sections.
+- Main application sections.
 
-The interface is designed to make everyday task management simple, accessible, and visually organized.
+The interface is designed to keep everything accessible while maintaining a clean and distraction-free experience.
 
-## 🛠️ Technology
+## 🛠️ Built With
 
-FocusFlow is developed with a focus on simplicity, local execution, and efficient resource usage.
+\<div align="center">
 
-**Development foundation:**
-- Python
-- FastAPI
-- SQLite
+\<img src="[https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white](https://img.shields.io/badge/Python-3776AB?style=for-the-badge\&logo=python\&logoColor=white)" alt="Python"> \<img src="[https://img.shields.io/badge/HTML5-E34F26?style=for-the-badge&logo=html5&logoColor=white](https://img.shields.io/badge/HTML5-E34F26?style=for-the-badge\&logo=html5\&logoColor=white)" alt="HTML5"> \<img src="[https://img.shields.io/badge/Batch%20Script-333333?style=for-the-badge&logo=windows&logoColor=white](https://img.shields.io/badge/Batch%20Script-333333?style=for-the-badge\&logo=windows\&logoColor=white)" alt="Batch Script">
+
+\</div>
+
+FocusFlow is built using **Python, HTML, and Windows Batch scripts**, combining application logic, user interface, and Windows-based execution workflows.
 
 ## 🎯 Project Philosophy
 
 FocusFlow is built around one simple idea:
 
-**You don't need to do everything at once. You just need to make progress on what matters.**
+> **You don't need to do everything at once. You just need to make progress on what matters.**
 
-The goal is to create a practical productivity environment where planning, task management, and focus work together.
+The goal is to make productivity more accessible by bringing planning, task management, and focus tools together in one workspace.
 
 ---
 
 ## 👨‍💻 Developer
 
-**Developed by Mahan Banaii**
+\<div align="center">
 
-- GitHub: [@mahantec](https://github.com/mahantec)
-- LinkedIn: [Mahan Banaii](https://www.linkedin.com/in/mahan-banaii-2693ab43/)
+### Mahan Banaii
+
+\<a href="[https://github.com/mahantec](https://github.com/mahantec)">
+&#x20; \<img src="[https://img.shields.io/badge/GitHub-@mahantec-181717?style=for-the-badge&logo=github](https://img.shields.io/badge/GitHub-@mahantec-181717?style=for-the-badge\&logo=github)" alt="GitHub Profile">
+\</a>
+
+\<a href="[https://www.linkedin.com/in/mahan-banaii-2693ab43/](https://www.linkedin.com/in/mahan-banaii-2693ab43/)">
+&#x20; \<img src="[https://img.shields.io/badge/LinkedIn-Mahan%20Banaii-0A66C2?style=for-the-badge&logo=linkedin](https://img.shields.io/badge/LinkedIn-Mahan%20Banaii-0A66C2?style=for-the-badge\&logo=linkedin)" alt="LinkedIn Profile">
+\</a>
+
+\</div>
 
 ---
 
-<p align="center">
-  <strong>FocusFlow — Make room for what matters.</strong>
-</p>not yet delivered. These must be implemented and verified before they are represented as available.
+\<div align="center">
 
-The launcher declares Python 3.9–3.13 as its initial target. That is a stated support target, not yet a cross-version QA result; verify it on each target interpreter before calling it certified. The database uses SQLite and applies backward-compatible column additions at application startup.
+**FocusFlow — Make room for what matters.**
+
+\</div>
