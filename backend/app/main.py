@@ -14,6 +14,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from backend.app.backup import create_backup
 from backend.app.focus_enforcer import FocusEnforcer, app_catalog, is_protected, safe_process_name
+from backend.app.day_planner import DayPlanWorker, continue_day, reconcile as read_day_plan, start_day
+from backend.app.usage_tracker import UsageTracker, usage_summary
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -34,6 +36,8 @@ DB_PATH = DATA_DIR / "focusflow.sqlite3"
 FRONTEND = ROOT / "frontend"
 app = FastAPI(title="FOCUS FLOW Local API", version="0.2.0")
 enforcer = FocusEnforcer(DB_PATH)
+day_plan_worker = None
+usage_tracker = None
 
 
 def migrate_legacy_database():
@@ -99,6 +103,31 @@ def migrate():
           started_at TEXT NOT NULL, ended_at TEXT, duration_seconds INTEGER NOT NULL DEFAULT 0,
           status TEXT NOT NULL DEFAULT 'running', note TEXT NOT NULL DEFAULT ''
         );
+        CREATE TABLE IF NOT EXISTS day_plans(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, local_date TEXT NOT NULL UNIQUE,
+          status TEXT NOT NULL DEFAULT 'running', phase TEXT NOT NULL DEFAULT 'waiting',
+          started_at TEXT NOT NULL, completed_at TEXT,
+          current_task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+          current_session_id INTEGER REFERENCES focus_sessions(id) ON DELETE SET NULL,
+          next_task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+          phase_started_at TEXT, phase_ends_at TEXT, rest_started_at TEXT,
+          rest_seconds INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS day_plan_notifications(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, plan_id INTEGER NOT NULL REFERENCES day_plans(id) ON DELETE CASCADE,
+          event_key TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL,
+          UNIQUE(plan_id,event_key)
+        );
+        CREATE TABLE IF NOT EXISTS app_usage_daily(
+          local_date TEXT NOT NULL, app_key TEXT NOT NULL, app_name TEXT NOT NULL,
+          duration_seconds INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY(local_date,app_key)
+        );
+        CREATE TABLE IF NOT EXISTS scheduled_reminder_history(
+          task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+          local_date TEXT NOT NULL, notified_at TEXT NOT NULL,
+          PRIMARY KEY(task_id,local_date)
+        );
         CREATE UNIQUE INDEX IF NOT EXISTS one_running_focus ON focus_sessions(status) WHERE status IN ('running','paused');
         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS restricted_apps(id INTEGER PRIMARY KEY AUTOINCREMENT, display_name TEXT NOT NULL, process_name TEXT NOT NULL UNIQUE, exe_path TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1);
@@ -112,18 +141,28 @@ def migrate():
         focus_cols = {r[1] for r in db.execute("PRAGMA table_info(focus_sessions)")}
         if "target_seconds" not in focus_cols:
             db.execute("ALTER TABLE focus_sessions ADD COLUMN target_seconds INTEGER NOT NULL DEFAULT 0")
+        db.execute("INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(3, datetime('now'))")
 
 
 @app.on_event("startup")
 def startup():
+    global day_plan_worker, usage_tracker
     migrate_legacy_database()
     migrate()
     enforcer.enabled = configure_enforcement_default()
     enforcer.start()
+    day_plan_worker = DayPlanWorker(DB_PATH)
+    day_plan_worker.start()
+    usage_tracker = UsageTracker(DB_PATH)
+    usage_tracker.start()
 
 
 @app.on_event("shutdown")
 def shutdown():
+    if day_plan_worker:
+        day_plan_worker.stop()
+    if usage_tracker:
+        usage_tracker.stop()
     enforcer.stop()
 
 
@@ -183,10 +222,19 @@ def create_task(data: TaskIn, request: Request):
     if not title:
         raise HTTPException(422, "Task title cannot be blank.")
     if bool(data.start_time) != bool(data.end_time): raise HTTPException(422, "Set both task times.")
+    if data.due_date:
+        try: datetime.strptime(data.due_date, "%Y-%m-%d")
+        except ValueError: raise HTTPException(422, "Date must use YYYY-MM-DD format.")
+    for value in (data.start_time, data.end_time):
+        if value:
+            try: datetime.strptime(value, "%H:%M")
+            except ValueError: raise HTTPException(422, "Task times must use the Windows local HH:MM clock format.")
     if data.start_time and (data.start_time >= data.end_time or not data.due_date): raise HTTPException(422, "Choose a date and a valid start/end time.")
     if data.estimated_minutes is None and not (data.start_time and data.end_time):
         raise HTTPException(422, "Add an estimate, or provide both task start and end times.")
     with connect() as db:
+        if data.due_date and db.execute("SELECT 1 FROM day_plans WHERE local_date=?", (data.due_date,)).fetchone():
+            raise HTTPException(409, "This day's plan has already started. Add new tasks to another day.")
         cur = db.execute("INSERT INTO tasks(title,description,due_date,priority,category,estimated_minutes,created_at,start_time,end_time) VALUES(?,?,?,?,?,?,?,?,?)", (title, data.description.strip(), data.due_date, data.priority, data.category.strip() or "Personal", data.estimated_minutes, datetime.now(timezone.utc).isoformat(), data.start_time, data.end_time))
         return task_dict(db.execute("SELECT * FROM tasks WHERE id=?", (cur.lastrowid,)).fetchone())
 
@@ -206,6 +254,15 @@ def update_task(task_id: int, payload: dict, request: Request):
         data["completed_at"] = datetime.now(timezone.utc).isoformat() if data["status"] == "done" else None
     fields = ",".join(f"{k}=?" for k in data)
     with connect() as db:
+        existing = db.execute("SELECT due_date,start_time,end_time FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if not existing:
+            raise HTTPException(404, "Task not found.")
+        scheduled = bool(existing["start_time"] and existing["end_time"])
+        day_started = bool(existing["due_date"] and db.execute("SELECT 1 FROM day_plans WHERE local_date=?", (existing["due_date"],)).fetchone())
+        if scheduled and "status" in data:
+            raise HTTPException(409, "Scheduled tasks are completed automatically when their Focus block ends.")
+        if day_started and (scheduled or set(data) != {"status", "completed_at"}):
+            raise HTTPException(409, "Only unscheduled tasks may be completed manually while a day plan is running.")
         cur = db.execute(f"UPDATE tasks SET {fields} WHERE id=?", (*data.values(), task_id))
         if not cur.rowcount:
             raise HTTPException(404, "Task not found.")
@@ -216,10 +273,45 @@ def update_task(task_id: int, payload: dict, request: Request):
 def delete_task(task_id: int, request: Request):
     clean_origin(request)
     with connect() as db:
+        existing = db.execute("SELECT due_date FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if not existing:
+            raise HTTPException(404, "Task not found.")
+        if existing["due_date"] and db.execute("SELECT 1 FROM day_plans WHERE local_date=?", (existing["due_date"],)).fetchone():
+            raise HTTPException(409, "Tasks in a started day plan cannot be deleted while the plan is running.")
         cur = db.execute("DELETE FROM tasks WHERE id=?", (task_id,))
         if not cur.rowcount:
             raise HTTPException(404, "Task not found.")
     return {"ok": True}
+
+
+@app.get("/api/day-plan")
+def day_plan_state(local_date: Optional[str] = None):
+    key = local_date or datetime.now().astimezone().date().isoformat()
+    try: datetime.strptime(key, "%Y-%m-%d")
+    except ValueError: raise HTTPException(422, "Date must use YYYY-MM-DD format.")
+    return read_day_plan(DB_PATH, key)
+
+
+@app.post("/api/day-plan/start")
+def day_plan_start(request: Request):
+    clean_origin(request)
+    try: return start_day(DB_PATH)
+    except ValueError as exc: raise HTTPException(409, str(exc))
+
+
+@app.post("/api/day-plan/continue")
+def day_plan_continue(request: Request):
+    clean_origin(request)
+    try: return continue_day(DB_PATH)
+    except ValueError as exc: raise HTTPException(409, str(exc))
+
+
+@app.get("/api/usage/apps")
+def app_usage(local_date: Optional[str] = None):
+    key = local_date or datetime.now().astimezone().date().isoformat()
+    try: datetime.strptime(key, "%Y-%m-%d")
+    except ValueError: raise HTTPException(422, "Date must use YYYY-MM-DD format.")
+    return usage_summary(DB_PATH, key, os.name == "nt")
 
 
 def read_enforcement_setting():
@@ -294,10 +386,11 @@ def enforcement_status():
         now = datetime.now()
         clock_date, clock_time = now.strftime('%Y-%m-%d'), now.strftime('%H:%M')
         running_session = db.execute("SELECT id,task_id FROM focus_sessions WHERE status='running' ORDER BY id DESC LIMIT 1").fetchone()
+        day_plan = db.execute("SELECT phase,status FROM day_plans WHERE local_date=?", (clock_date,)).fetchone()
         row = None
         if running_session and running_session['task_id'] is not None:
             row = db.execute("SELECT * FROM tasks WHERE id=?", (running_session['task_id'],)).fetchone()
-        if row is None:
+        if row is None and not day_plan:
             row = db.execute("SELECT * FROM tasks WHERE due_date=? AND start_time<=? AND end_time>? AND status='open' ORDER BY id LIMIT 1", (clock_date, clock_time, clock_time)).fetchone()
         app_count = db.execute("SELECT COUNT(*) FROM restricted_apps WHERE enabled=1").fetchone()[0]
         supported = os.name == 'nt'
@@ -360,6 +453,10 @@ def focus_start(payload: dict, request: Request):
         existing = db.execute("SELECT id FROM focus_sessions WHERE status IN ('running','paused')").fetchone()
         if existing:
             raise HTTPException(409, "A focus session is already active.")
+        today = datetime.now().astimezone().date().isoformat()
+        day_plan = db.execute("SELECT phase,status FROM day_plans WHERE local_date=?", (today,)).fetchone()
+        if day_plan and day_plan["status"] == "running":
+            raise HTTPException(409, "The daily plan controls Focus and rest right now. Continue the plan instead of starting a separate session.")
         task_id = payload.get("task_id")
         if task_id is not None and not db.execute("SELECT id FROM tasks WHERE id=?", (task_id,)).fetchone():
             raise HTTPException(404, "Selected task not found.")
@@ -383,6 +480,9 @@ def focus_action(session_id: int, action: str, request: Request):
         row = db.execute("SELECT * FROM focus_sessions WHERE id=? AND status IN ('running','paused')", (session_id,)).fetchone()
         if not row:
             raise HTTPException(404, "Active session not found.")
+        managed = db.execute("SELECT 1 FROM day_plans WHERE current_session_id=? AND status='running'", (session_id,)).fetchone()
+        if managed:
+            raise HTTPException(409, "This Focus timer is managed by the daily plan and will end at its scheduled time.")
         now = datetime.now(timezone.utc)
         data = dict(row)
         status = data["status"]
@@ -428,7 +528,20 @@ def analytics():
         overdue = db.execute("SELECT COUNT(*) FROM tasks WHERE status='open' AND due_date < date('now','localtime')").fetchone()[0]
         today_seconds = weekly_focus.get(datetime.now().strftime('%Y-%m-%d'), 0)
         sessions = db.execute("SELECT COUNT(*) FROM focus_sessions WHERE status='done'").fetchone()[0]
-        return {"task_count": total, "completed_count": done, "completion_rate": round((done / total * 100) if total else 0), "focus_seconds": focus, "week_focus_seconds": week, "today_focus_seconds": today_seconds, "completed_sessions": sessions, "weekly_focus": weekly_focus, "overdue_count": overdue, "source": "local records"}
+        year = datetime.now().astimezone().year
+        daily_focus = {}
+        for session in db.execute("SELECT started_at,duration_seconds,status FROM focus_sessions"):
+            if not session["started_at"]: continue
+            try:
+                started = datetime.fromisoformat(session["started_at"])
+                if started.tzinfo is None: started = started.replace(tzinfo=timezone.utc)
+                key = started.astimezone().date().isoformat()
+                if started.astimezone().year == year:
+                    seconds = int(session["duration_seconds"] or 0)
+                    if session["status"] == "running": seconds += max(0, int((datetime.now(timezone.utc) - started.astimezone(timezone.utc)).total_seconds()))
+                    daily_focus[key] = daily_focus.get(key, 0) + seconds
+            except (TypeError, ValueError): continue
+        return {"task_count": total, "completed_count": done, "completion_rate": round((done / total * 100) if total else 0), "focus_seconds": focus, "week_focus_seconds": week, "today_focus_seconds": today_seconds, "completed_sessions": sessions, "weekly_focus": weekly_focus, "daily_focus": daily_focus, "activity_year": year, "overdue_count": overdue, "source": "local records"}
 
 
 @app.get("/api/settings")
@@ -440,8 +553,12 @@ def read_settings():
 @app.put("/api/settings/{key}")
 def save_setting(key: str, data: SettingIn, request: Request):
     clean_origin(request)
-    if key not in ("theme", "dashboard"):
+    if key not in ("theme", "dashboard", "notification_lead_minutes"):
         raise HTTPException(400, "Unsupported setting.")
+    if key == "notification_lead_minutes":
+        minutes = data.value.get("minutes")
+        if not isinstance(minutes, int) or not 5 <= minutes <= 15:
+            raise HTTPException(422, "Reminder lead time must be between 5 and 15 minutes.")
     with connect() as db:
         db.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, json.dumps(data.value)))
     return {"ok": True}

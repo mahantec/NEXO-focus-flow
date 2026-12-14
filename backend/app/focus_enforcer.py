@@ -137,7 +137,11 @@ class FocusEnforcer:
                     pass
             key_date = now.strftime('%Y-%m-%d')
             key_time = now.strftime('%H:%M')
-            tasks = db.execute("SELECT * FROM tasks WHERE due_date=? AND start_time IS NOT NULL AND end_time IS NOT NULL AND status='open'", (key_date,)).fetchall()
+            try:
+                plan_started = db.execute("SELECT 1 FROM day_plans WHERE local_date=?", (key_date,)).fetchone() is not None
+            except sqlite3.OperationalError:
+                plan_started = False
+            tasks = [] if plan_started else db.execute("SELECT * FROM tasks WHERE due_date=? AND start_time IS NOT NULL AND end_time IS NOT NULL AND status='open'", (key_date,)).fetchall()
             active = [t for t in tasks if t['start_time'] <= key_time < t['end_time']]
             running_session = db.execute("SELECT id,task_id FROM focus_sessions WHERE status='running' ORDER BY id DESC LIMIT 1").fetchone()
             session_task = None
