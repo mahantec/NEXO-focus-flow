@@ -358,6 +358,48 @@ class DayPlanWorker:
             self.thread.join(timeout=2)
         self.thread = None
 
+    def _send_task_alarms(self, db, now):
+        if now.tzinfo is None:
+            now = now.astimezone()
+        local_date = now.date().isoformat()
+        setting = db.execute("SELECT value FROM settings WHERE key='task_alarm_sound'").fetchone()
+        try:
+            sound = __import__('json').loads(setting[0]).get('sound', 'gentle-1') if setting else 'gentle-1'
+        except (TypeError, ValueError, AttributeError):
+            sound = 'gentle-1'
+        if sound not in {f'gentle-{i}' for i in range(1, 6)}:
+            sound = 'gentle-1'
+        for task in _tasks(db, local_date):
+            if task['status'] != 'open':
+                continue
+            start = _window(local_date, task['start_time'], now.tzinfo)
+            remaining = (start - now).total_seconds()
+            # Trigger once during the 30-second lead window; history also prevents replays.
+            if 0 <= remaining <= 30:
+                cur = db.execute("INSERT OR IGNORE INTO alarm_history(task_id,event_date,edge,fired_at) VALUES(?,?,?,?)", (task['id'], local_date, 'task-start', _iso(now)))
+                if cur.rowcount:
+                    self._play_alarm(sound)
+                    self._notify_alarm(task['title'])
+
+    @staticmethod
+    def _play_alarm(sound):
+        if __import__('os').name != 'nt':
+            return
+        try:
+            import winsound
+            path = Path(__file__).resolve().parents[2] / 'frontend' / 'assets' / 'alarms' / f'{sound}.wav'
+            winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+        except Exception:
+            pass
+
+    @staticmethod
+    def _notify_alarm(title):
+        try:
+            from winotify import Notification
+            Notification(app_id="FOCUS FLOW", title=title, msg=f"Time to start: {title}").show()
+        except Exception:
+            pass
+
     def _send_task_reminders(self, db, now):
         if now.tzinfo is None:
             now = now.astimezone()
@@ -396,6 +438,7 @@ class DayPlanWorker:
                     plans = db.execute("SELECT * FROM day_plans WHERE status='running'").fetchall()
                     for plan in plans:
                         _reconcile(db, plan, now)
+                    self._send_task_alarms(db, now)
                     self._send_task_reminders(db, now)
             except Exception:
                 # A transient SQLite lock must not kill the local scheduler thread.

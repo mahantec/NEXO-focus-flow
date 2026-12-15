@@ -61,5 +61,26 @@ class EnforcementDefaultsTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT value FROM settings WHERE key='enforcement_enabled'").fetchone()[0], "false")
 
 
+    def test_notification_delete_removes_only_exact_kind_and_id(self):
+        with main.connect() as db:
+            task = db.execute("INSERT INTO tasks(title,created_at) VALUES('keep','now')").lastrowid
+            plan = db.execute("INSERT INTO day_plans(local_date,started_at) VALUES('2026-01-01','now')").lastrowid
+            day_id = db.execute("INSERT INTO day_plan_notifications(plan_id,event_key,message,created_at) VALUES(?,?,?,?)", (plan, "a", "one", "now")).lastrowid
+            reminder_id = db.execute("INSERT INTO scheduled_reminder_history(task_id,local_date,notified_at) VALUES(?,?,?)", (task, "2026-01-01", "now")).lastrowid
+            alarm_id = db.execute("INSERT INTO alarm_history(task_id,event_date,edge,fired_at) VALUES(?,?,?,?)", (task, "2026-01-01", "start", "now")).lastrowid
+        self.assertEqual(main.delete_notification("reminder", reminder_id, DummyRequest()), {"ok": True})
+        with main.connect() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM day_plan_notifications WHERE id=?", (day_id,)).fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM alarm_history WHERE rowid=?", (alarm_id,)).fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM scheduled_reminder_history WHERE rowid=?", (reminder_id,)).fetchone()[0], 0)
+        foreign = type("Foreign", (), {"headers": {"origin": "https://example.com"}})()
+        with self.assertRaises(Exception) as denied:
+            main.delete_notification("alarm", alarm_id, foreign)
+        self.assertEqual(denied.exception.status_code, 403)
+        with self.assertRaises(Exception) as missing:
+            main.delete_notification("alarm", 99999, DummyRequest())
+        self.assertEqual(missing.exception.status_code, 404)
+
+
 if __name__ == "__main__":
     unittest.main()
